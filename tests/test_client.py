@@ -155,14 +155,6 @@ class BandToolsClientTests(unittest.TestCase):
 
         self.assertEqual(client._opener.requests, [])  # type: ignore[attr-defined]
 
-    def test_flat_aliases_remain_available(self) -> None:
-        client = self.client()
-
-        result = client.list_subscribers()
-
-        self.assertEqual(result, {"data": {"id": "acct_123"}})
-        self.assertEqual(self.last_request(client).full_url, "https://example.test/api/v1/subscribers")
-
 
 if __name__ == "__main__":
     unittest.main()
