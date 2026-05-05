@@ -1,0 +1,262 @@
+# BandTools API Python Example
+
+This repository contains example Python code for authenticating with and using the BandTools REST API.
+It is intended as a practical starting point for developers who want to build their own integrations with BandTools.
+This is example code rather than an official SDK. The [BandTools API reference](https://bandtools.app/help/api) remains the source of truth for supported endpoints, request formats, and response formats.
+
+## Installation
+
+Use Python 3.10 or newer.
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install -e ".[dev]"
+```
+
+The client itself uses only the Python standard library. The development extras install `pytest`, `ruff`, and `mypy`.
+
+## Usage
+
+Create a client with a BandTools API token. In a real integration, load the token from your environment or secret manager rather than hard-coding it.
+
+```python
+import os
+
+from bandtools_client import BandToolsClient
+
+client = BandToolsClient(os.environ["BANDTOOLS_API_TOKEN"])
+```
+
+The client is organised by resource area:
+
+```python
+client.subscribers
+client.account
+client.newsletters
+client.automatic_newsletters
+client.webhooks
+```
+
+### Subscribers
+
+List, create, fetch, delete, and import subscribers.
+
+```python
+subscribers = client.subscribers.list(
+    per_page=25,
+    sort="subscribed_recent",
+    filter="confirmed",
+)
+print(subscribers)
+
+subscriber = client.subscribers.add("fan@example.com")
+subscriber_id = subscriber["data"]["id"]
+
+same_subscriber = client.subscribers.get(subscriber_id)
+print(same_subscriber)
+
+client.subscribers.delete(subscriber_id)
+```
+
+Bulk imports can be sent as JSON or uploaded from a CSV file:
+
+```python
+import_job = client.subscribers.import_emails(
+    [
+        "first@example.com",
+        "second@example.com",
+    ]
+)
+
+csv_import_job = client.subscribers.import_csv("subscribers.csv")
+
+status = client.subscribers.get_import(import_job["data"]["id"])
+print(status)
+```
+
+### Account Settings
+
+Read and update account, app, newsletter, theme, page design, and confirmation email settings.
+
+```python
+account = client.account.get()
+print(account)
+
+client.account.update(
+    {
+        "account": {
+            "name": "Example Band",
+            "website_url": "https://example.com",
+        }
+    }
+)
+
+client.account.update_newsletter_settings(
+    {
+        "newsletter_settings": {
+            "newsletter_name": "Example Band Updates",
+            "newsletter_description": "News, tour dates, and releases.",
+        }
+    }
+)
+
+theme = client.account.create_theme(
+    {
+        "theme": {
+            "name": "High contrast",
+            "body_background_colour": "#ffffff",
+            "body_text_colour": "#111111",
+            "link_colour": "#005fcc",
+        }
+    }
+)
+
+client.account.update_page_design(
+    "subscribe",
+    {
+        "subscribe_page": {
+            "page_theme_id": theme["data"]["id"],
+            "content": "<p>Join the mailing list.</p>",
+        }
+    },
+)
+```
+
+### Newsletters
+
+Request bodies are dictionaries that mirror the BandTools API reference.
+
+```python
+draft = client.newsletters.create(
+    {
+        "subject": "Spring tour dates",
+        "message": "<p>Tickets are on sale now.</p>",
+    }
+)
+
+client.newsletters.send_preview(draft["data"]["id"], "you@example.com")
+```
+
+Newsletter drafts can be updated, scheduled, sent, pinned, and deleted.
+
+```python
+newsletter_id = draft["data"]["id"]
+
+client.newsletters.update(
+    newsletter_id,
+    {
+        "subject": "Spring tour dates announced",
+        "message": "<p>New shows have been added.</p>",
+    },
+)
+
+client.newsletters.schedule(newsletter_id, "2026-06-01T10:00:00Z")
+client.newsletters.cancel_schedule(newsletter_id)
+
+client.newsletters.pin(newsletter_id)
+client.newsletters.unpin(newsletter_id)
+
+client.newsletters.send(newsletter_id)
+```
+
+Collaborator and lock helpers are available for shared editing workflows:
+
+```python
+client.newsletters.invite_collaborator(newsletter_id, "collaborator@example.com")
+collaborators = client.newsletters.list_collaborators(newsletter_id)
+
+lock = client.newsletters.acquire_lock(newsletter_id)
+client.newsletters.refresh_lock(newsletter_id)
+client.newsletters.release_lock(newsletter_id)
+```
+
+### Uploads
+
+Uploads accept filesystem paths.
+
+```python
+attachment = client.newsletters.upload_attachment("poster.jpg")
+print(attachment)
+
+client.account.upload_picture("profile.png")
+client.account.upload_page_background_image("subscribe", "background.jpg")
+```
+
+### Automatic Newsletters
+
+Automatic newsletters can be created from feed URLs, paused, resumed, and validated.
+
+```python
+validation = client.automatic_newsletters.validate_feed("https://example.com/feed.xml")
+print(validation)
+
+automatic = client.automatic_newsletters.create(
+    {
+        "automatic_newsletter": {
+            "name": "Blog updates",
+            "feed_url": "https://example.com/feed.xml",
+            "behaviour": "draft",
+            "frequency": "daily",
+        }
+    }
+)
+
+automatic_id = automatic["data"]["id"]
+client.automatic_newsletters.pause(automatic_id)
+client.automatic_newsletters.resume(automatic_id)
+```
+
+### Webhooks
+
+Use webhooks to receive BandTools events in your own application.
+
+```python
+webhook = client.webhooks.create(
+    {
+        "webhook": {
+            "name": "Production sync",
+            "url": "https://example.com/bandtools/webhooks",
+            "event_types": ["subscriber.created", "newsletter.sent"],
+        }
+    }
+)
+
+webhook_id = webhook["data"]["id"]
+client.webhooks.rotate_signing_secret(webhook_id)
+client.webhooks.update(webhook_id, {"webhook": {"enabled": True}})
+client.webhooks.delete(webhook_id)
+```
+
+### Error Handling
+
+API errors raise `BandToolsAPIError`; connection failures raise `BandToolsConnectionError`.
+
+```python
+from bandtools_client import BandToolsAPIError, BandToolsConnectionError
+
+try:
+    client.subscribers.get("sub_123")
+except BandToolsAPIError as exc:
+    print(exc.status_code, exc.message)
+except BandToolsConnectionError as exc:
+    print(f"Could not reach BandTools: {exc}")
+```
+
+## Development
+
+Run the test suite and checks locally:
+
+```bash
+python -m unittest
+ruff check .
+mypy
+```
+
+GitHub Actions runs the unit tests, Ruff, and mypy on Python 3.10 through 3.13.
+
+## Copyright
+
+Copyright (c) 2026 BandTools Ltd.
+
+This project is licensed under the MIT licence. See [LICENSE](LICENSE).

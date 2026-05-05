@@ -1,0 +1,168 @@
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+from io import BytesIO
+from pathlib import Path
+from urllib.error import HTTPError, URLError
+from urllib.request import Request
+
+from bandtools_client import BandToolsAPIError, BandToolsClient, BandToolsConnectionError
+
+
+class FakeHeaders(dict[str, str]):
+    def items(self):  # type: ignore[override]
+        return super().items()
+
+
+class FakeResponse:
+    def __init__(
+        self,
+        status: int = 200,
+        body: bytes = b'{"data": {"id": "acct_123"}}',
+        headers: dict[str, str] | None = None,
+    ) -> None:
+        self.status = status
+        self._body = body
+        self.headers = FakeHeaders(headers or {"Content-Type": "application/json"})
+
+    def read(self) -> bytes:
+        return self._body
+
+    def __enter__(self) -> FakeResponse:
+        return self
+
+    def __exit__(self, *_args: object) -> None:
+        return None
+
+
+class FakeOpener:
+    def __init__(self, response: FakeResponse | Exception | None = None) -> None:
+        self.response = response or FakeResponse()
+        self.requests: list[Request] = []
+        self.timeouts: list[float] = []
+
+    def open(self, request: Request, timeout: float) -> FakeResponse:
+        self.requests.append(request)
+        self.timeouts.append(timeout)
+        if isinstance(self.response, Exception):
+            raise self.response
+        return self.response
+
+
+class BandToolsClientTests(unittest.TestCase):
+    def client(self, response: FakeResponse | Exception | None = None) -> BandToolsClient:
+        client = BandToolsClient("test-token", base_url="https://example.test/api/v1", timeout=12.5)
+        client._opener = FakeOpener(response)  # type: ignore[attr-defined]
+        return client
+
+    def last_request(self, client: BandToolsClient) -> Request:
+        return client._opener.requests[-1]  # type: ignore[attr-defined]
+
+    def test_get_request_adds_auth_headers_and_query_params(self) -> None:
+        client = self.client()
+
+        result = client.subscribers.list(page=2, per_page=50, sort="email_desc")
+
+        request = self.last_request(client)
+        self.assertEqual(result, {"data": {"id": "acct_123"}})
+        self.assertEqual(request.get_method(), "GET")
+        self.assertEqual(
+            request.full_url,
+            "https://example.test/api/v1/subscribers?page=2&per_page=50&sort=email_desc",
+        )
+        self.assertEqual(request.headers["Authorization"], "Bearer test-token")
+        self.assertEqual(request.headers["Accept"], "application/json")
+
+    def test_json_request_encodes_body(self) -> None:
+        client = self.client(FakeResponse(status=201, body=b'{"data": {"id": "sub_123"}}'))
+
+        result = client.subscribers.add("fan@example.com")
+
+        request = self.last_request(client)
+        self.assertEqual(result, {"data": {"id": "sub_123"}})
+        self.assertEqual(request.get_method(), "POST")
+        self.assertEqual(request.headers["Content-type"], "application/json")
+        self.assertEqual(
+            json.loads(request.data.decode("utf-8")),
+            {"email_address": "fan@example.com"},
+        )
+
+    def test_delete_returns_none_for_204(self) -> None:
+        client = self.client(FakeResponse(status=204, body=b""))
+
+        result = client.subscribers.delete("sub_123")
+
+        self.assertIsNone(result)
+        self.assertEqual(self.last_request(client).get_method(), "DELETE")
+
+    def test_binary_response_is_returned_as_bytes(self) -> None:
+        image = b"\x89PNG\r\n"
+        client = self.client(FakeResponse(body=image, headers={"Content-Type": "image/png"}))
+
+        result = client.account.download_picture()
+
+        self.assertEqual(result, image)
+
+    def test_multipart_upload_sets_content_type_and_body(self) -> None:
+        client = self.client(FakeResponse(status=201, body=b'{"data": {"id": "att_123"}}'))
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "cover.jpg"
+            path.write_bytes(b"image-bytes")
+
+            result = client.newsletters.upload_attachment(path)
+
+        request = self.last_request(client)
+        self.assertEqual(result, {"data": {"id": "att_123"}})
+        self.assertEqual(request.get_method(), "POST")
+        self.assertIn("multipart/form-data; boundary=", request.headers["Content-type"])
+        self.assertIn(b'name="file"; filename="cover.jpg"', request.data)
+        self.assertIn(b"image-bytes", request.data)
+
+    def test_api_error_uses_error_message_from_json_response(self) -> None:
+        body = json.dumps({"error": {"message": "Email address is invalid"}}).encode()
+        error = HTTPError(
+            "https://example.test",
+            422,
+            "Unprocessable Entity",
+            {"Content-Type": "application/json"},
+            BytesIO(body),
+        )
+        client = self.client(error)
+
+        with self.assertRaises(BandToolsAPIError) as context:
+            client.subscribers.add("not-an-email")
+
+        self.assertEqual(context.exception.status_code, 422)
+        self.assertEqual(context.exception.message, "Email address is invalid")
+        self.assertEqual(
+            context.exception.response,
+            {"error": {"message": "Email address is invalid"}},
+        )
+
+    def test_connection_errors_are_wrapped(self) -> None:
+        client = self.client(URLError("network down"))
+
+        with self.assertRaises(BandToolsConnectionError):
+            client.account.get()
+
+    def test_invalid_page_design_slug_is_rejected_before_request(self) -> None:
+        client = self.client()
+
+        with self.assertRaises(ValueError):
+            client.account.get_page_design("landing")
+
+        self.assertEqual(client._opener.requests, [])  # type: ignore[attr-defined]
+
+    def test_flat_aliases_remain_available(self) -> None:
+        client = self.client()
+
+        result = client.list_subscribers()
+
+        self.assertEqual(result, {"data": {"id": "acct_123"}})
+        self.assertEqual(self.last_request(client).full_url, "https://example.test/api/v1/subscribers")
+
+
+if __name__ == "__main__":
+    unittest.main()
