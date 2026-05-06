@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from typing import Any
 
 from bandtools_client.resources.account import AccountResource
@@ -45,6 +46,26 @@ class BandToolsClient:
         self.newsletters = NewslettersResource(self._transport)
         self.automatic_newsletters = AutomaticNewslettersResource(self._transport)
         self.webhooks = WebhooksResource(self._transport)
+
+    @classmethod
+    def from_environment(cls, *, timeout: float = 30.0) -> BandToolsClient:
+        """Create a client from ``BANDTOOLS_API_TOKEN`` and ``BANDTOOLS_API_URL``.
+
+        ``BANDTOOLS_API_URL`` is optional. When it is not set, the production
+        API URL is used.
+
+        Args:
+            timeout: Per-request timeout in seconds.
+
+        Raises:
+            KeyError: If ``BANDTOOLS_API_TOKEN`` is not set.
+        """
+
+        return cls(
+            os.environ["BANDTOOLS_API_TOKEN"],
+            base_url=os.environ.get("BANDTOOLS_API_URL", cls.DEFAULT_BASE_URL),
+            timeout=timeout,
+        )
 
     @property
     def _opener(self) -> object:

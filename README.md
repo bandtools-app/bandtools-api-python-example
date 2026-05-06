@@ -18,14 +18,12 @@ The client itself uses only the Python standard library. The development extras 
 
 ## Usage
 
-Create a client with a BandTools API token. In a real integration, load the token from your environment or secret manager rather than hard-coding it.
+Create a client with a BandTools API token. In a real integration, load the token from your environment or secret manager rather than hard-coding it. Set `BANDTOOLS_API_URL` only when you need to point the example client at a non-production API endpoint; otherwise it falls back to the production API URL.
 
 ```python
-import os
-
 from bandtools_client import BandToolsClient
 
-client = BandToolsClient(os.environ["BANDTOOLS_API_TOKEN"])
+client = BandToolsClient.from_environment()
 ```
 
 The client is organised by resource area:

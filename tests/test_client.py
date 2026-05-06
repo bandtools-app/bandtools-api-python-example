@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from io import BytesIO
 from pathlib import Path
+from unittest.mock import patch
 from urllib.error import HTTPError, URLError
 from urllib.request import Request
 
@@ -59,6 +60,37 @@ class BandToolsClientTests(unittest.TestCase):
 
     def last_request(self, client: BandToolsClient) -> Request:
         return client._opener.requests[-1]  # type: ignore[attr-defined]
+
+    def test_client_can_be_created_from_environment_with_custom_api_url(self) -> None:
+        with patch.dict(
+            "os.environ",
+            {
+                "BANDTOOLS_API_TOKEN": "env-token",
+                "BANDTOOLS_API_URL": "https://sandbox.example.test/api/v1",
+            },
+            clear=True,
+        ):
+            client = BandToolsClient.from_environment(timeout=5.0)
+        client._opener = FakeOpener()  # type: ignore[attr-defined]
+
+        client.account.get()
+
+        request = self.last_request(client)
+        self.assertEqual(request.full_url, "https://sandbox.example.test/api/v1/account")
+        self.assertEqual(request.headers["Authorization"], "Bearer env-token")
+        self.assertEqual(client._opener.timeouts, [5.0])  # type: ignore[attr-defined]
+
+    def test_client_from_environment_defaults_to_production_api_url(self) -> None:
+        with patch.dict("os.environ", {"BANDTOOLS_API_TOKEN": "env-token"}, clear=True):
+            client = BandToolsClient.from_environment()
+        client._opener = FakeOpener()  # type: ignore[attr-defined]
+
+        client.account.get()
+
+        self.assertEqual(
+            self.last_request(client).full_url,
+            "https://bandtools.app/api/v1/account",
+        )
 
     def test_get_request_adds_auth_headers_and_query_params(self) -> None:
         client = self.client()
