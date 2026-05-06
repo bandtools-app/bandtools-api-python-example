@@ -61,6 +61,21 @@ class NewslettersResource:
 
         self._transport.request_none("DELETE", f"/newsletters/{newsletter_id}")
 
+    def add_to_archive(self, newsletter_id: str) -> JsonObject:
+        """Add a sent newsletter to the public archive."""
+
+        return self._transport.request_json("POST", f"/newsletters/{newsletter_id}/archive")
+
+    def remove_from_archive(self, newsletter_id: str) -> JsonObject:
+        """Remove a sent newsletter from the public archive."""
+
+        return self._transport.request_json("DELETE", f"/newsletters/{newsletter_id}/archive")
+
+    def duplicate(self, newsletter_id: str) -> JsonObject:
+        """Create a new draft by duplicating an existing newsletter."""
+
+        return self._transport.request_json("POST", f"/newsletters/{newsletter_id}/duplicate")
+
     def send_preview(self, newsletter_id: str, email_address: str) -> JsonObject:
         """Send a preview copy of a newsletter to one email address."""
 
@@ -75,13 +90,21 @@ class NewslettersResource:
 
         return self._transport.request_json("POST", f"/newsletters/{newsletter_id}/send")
 
-    def schedule(self, newsletter_id: str, scheduled_at: str) -> JsonObject:
+    def send_to_new_subscribers(self, newsletter_id: str) -> JsonObject:
+        """Send a previously sent newsletter to subscribers who joined later."""
+
+        return self._transport.request_json(
+            "POST",
+            f"/newsletters/{newsletter_id}/send-to-new-subscribers",
+        )
+
+    def schedule(self, newsletter_id: str, scheduled_for: str) -> JsonObject:
         """Schedule a newsletter for a future ISO 8601 date-time."""
 
         return self._transport.request_json(
             "POST",
             f"/newsletters/{newsletter_id}/schedule",
-            json_body={"scheduled_at": scheduled_at},
+            json_body={"scheduled_for": scheduled_for},
         )
 
     def cancel_schedule(self, newsletter_id: str) -> JsonObject:
@@ -90,7 +113,7 @@ class NewslettersResource:
         return self._transport.request_json("DELETE", f"/newsletters/{newsletter_id}/schedule")
 
     def pin(self, newsletter_id: str) -> JsonObject:
-        """Pin a newsletter on subscriber-facing pages."""
+        """Pin an archived newsletter on subscriber-facing pages."""
 
         return self._transport.request_json("POST", f"/newsletters/{newsletter_id}/pin")
 

@@ -120,6 +120,59 @@ class BandToolsClientTests(unittest.TestCase):
         self.assertIn(b'name="file"; filename="cover.jpg"', request.data)
         self.assertIn(b"image-bytes", request.data)
 
+    def test_newsletter_archive_and_duplicate_operations_use_schema_paths(self) -> None:
+        client = self.client()
+
+        client.newsletters.add_to_archive("nws_123")
+        client.newsletters.remove_from_archive("nws_123")
+        client.newsletters.duplicate("nws_123")
+
+        requests = client._opener.requests[-3:]  # type: ignore[attr-defined]
+        self.assertEqual(requests[0].get_method(), "POST")
+        self.assertEqual(
+            requests[0].full_url,
+            "https://example.test/api/v1/newsletters/nws_123/archive",
+        )
+        self.assertEqual(requests[1].get_method(), "DELETE")
+        self.assertEqual(
+            requests[1].full_url,
+            "https://example.test/api/v1/newsletters/nws_123/archive",
+        )
+        self.assertEqual(requests[2].get_method(), "POST")
+        self.assertEqual(
+            requests[2].full_url,
+            "https://example.test/api/v1/newsletters/nws_123/duplicate",
+        )
+
+    def test_newsletter_send_to_new_subscribers_uses_schema_path(self) -> None:
+        client = self.client(FakeResponse(status=202, body=b'{"data": {"status": "queued"}}'))
+
+        result = client.newsletters.send_to_new_subscribers("nws_123")
+
+        request = self.last_request(client)
+        self.assertEqual(result, {"data": {"status": "queued"}})
+        self.assertEqual(request.get_method(), "POST")
+        self.assertEqual(
+            request.full_url,
+            "https://example.test/api/v1/newsletters/nws_123/send-to-new-subscribers",
+        )
+
+    def test_newsletter_schedule_uses_scheduled_for_request_field(self) -> None:
+        client = self.client(FakeResponse(status=202, body=b'{"data": {"id": "nws_123"}}'))
+
+        client.newsletters.schedule("nws_123", "2026-06-01T10:00:00Z")
+
+        request = self.last_request(client)
+        self.assertEqual(request.get_method(), "POST")
+        self.assertEqual(
+            request.full_url,
+            "https://example.test/api/v1/newsletters/nws_123/schedule",
+        )
+        self.assertEqual(
+            json.loads(request.data.decode("utf-8")),
+            {"scheduled_for": "2026-06-01T10:00:00Z"},
+        )
+
     def test_api_error_uses_error_message_from_json_response(self) -> None:
         body = json.dumps({"error": {"message": "Email address is invalid"}}).encode()
         error = HTTPError(

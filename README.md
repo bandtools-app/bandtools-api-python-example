@@ -138,7 +138,7 @@ draft = client.newsletters.create(
 client.newsletters.send_preview(draft["data"]["id"], "you@example.com")
 ```
 
-Newsletter drafts can be updated, scheduled, sent, pinned, and deleted.
+Newsletter drafts can be updated, duplicated, scheduled, sent, archived, pinned, and deleted.
 
 ```python
 newsletter_id = draft["data"]["id"]
@@ -151,13 +151,27 @@ client.newsletters.update(
     },
 )
 
+copy = client.newsletters.duplicate(newsletter_id)
+copy_id = copy["data"]["id"]
+
 client.newsletters.schedule(newsletter_id, "2026-06-01T10:00:00Z")
 client.newsletters.cancel_schedule(newsletter_id)
 
+client.newsletters.send(newsletter_id)
+
+client.newsletters.add_to_archive(newsletter_id)
 client.newsletters.pin(newsletter_id)
 client.newsletters.unpin(newsletter_id)
+client.newsletters.remove_from_archive(newsletter_id)
 
-client.newsletters.send(newsletter_id)
+client.newsletters.delete(copy_id)
+```
+
+A previously sent newsletter can also be sent only to subscribers who joined after the original send.
+
+```python
+result = client.newsletters.send_to_new_subscribers(newsletter_id)
+print(result["data"]["new_subscribers_count"])
 ```
 
 Collaborator and lock helpers are available for shared editing workflows:
