@@ -86,6 +86,7 @@ Read and update account, app, newsletter, theme, page design, and confirmation e
 ```python
 account = client.account.get()
 print(account)
+print(account["data"]["features"]["subscriber_limit"])
 
 client.account.update(
     {

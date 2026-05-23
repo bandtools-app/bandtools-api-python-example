@@ -92,6 +92,28 @@ class BandToolsClientTests(unittest.TestCase):
             "https://bandtools.app/api/v1/account",
         )
 
+    def test_account_response_includes_plan_features(self) -> None:
+        body = json.dumps(
+            {
+                "data": {
+                    "id": "acct_123",
+                    "features": {
+                        "automatic_newsletters": True,
+                        "duplicate_newsletter": True,
+                        "subscriber_limit": 1000,
+                        "unlimited_newsletters": True,
+                    },
+                }
+            }
+        ).encode()
+        client = self.client(FakeResponse(body=body))
+
+        result = client.account.get()
+
+        self.assertTrue(result["data"]["features"]["automatic_newsletters"])
+        self.assertEqual(result["data"]["features"]["subscriber_limit"], 1000)
+        self.assertEqual(self.last_request(client).full_url, "https://example.test/api/v1/account")
+
     def test_get_request_adds_auth_headers_and_query_params(self) -> None:
         client = self.client()
 
