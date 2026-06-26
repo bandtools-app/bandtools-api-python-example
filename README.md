@@ -87,6 +87,7 @@ Read and update account, app, newsletter, theme, page design, and confirmation e
 account = client.account.get()
 print(account)
 print(account["data"]["features"]["subscriber_limit"])
+print(account["data"]["social_links"])
 
 client.account.update(
     {
@@ -94,6 +95,15 @@ client.account.update(
             "name": "Example Band",
             "website_url": "https://example.com",
         }
+    }
+)
+
+client.account.update_social_links(
+    {
+        "bandcamp": "https://example.bandcamp.com",
+        "bluesky": "https://bsky.app/profile/example.bsky.social",
+        "instagram": "https://instagram.com/example",
+        "x": None,
     }
 )
 
@@ -127,6 +137,8 @@ client.account.update_page_design(
     },
 )
 ```
+
+Social profile links are keyed by platform. Supported keys are `bandcamp`, `bluesky`, `facebook`, `instagram`, `soundcloud`, `spotify`, `tiktok`, `x`, and `youtube`. Omit a platform to leave it unchanged, or send `None` or an empty string to clear it.
 
 ### Newsletters
 

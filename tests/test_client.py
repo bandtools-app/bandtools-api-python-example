@@ -92,11 +92,15 @@ class BandToolsClientTests(unittest.TestCase):
             "https://bandtools.app/api/v1/account",
         )
 
-    def test_account_response_includes_plan_features(self) -> None:
+    def test_account_response_includes_social_links_and_plan_features(self) -> None:
         body = json.dumps(
             {
                 "data": {
                     "id": "acct_123",
+                    "social_links": {
+                        "bandcamp": "https://testuser.bandcamp.com",
+                        "instagram": "https://instagram.com/testuser",
+                    },
                     "features": {
                         "automatic_newsletters": True,
                         "duplicate_newsletter": True,
@@ -112,7 +116,56 @@ class BandToolsClientTests(unittest.TestCase):
 
         self.assertTrue(result["data"]["features"]["automatic_newsletters"])
         self.assertEqual(result["data"]["features"]["subscriber_limit"], 1000)
+        self.assertEqual(
+            result["data"]["social_links"],
+            {
+                "bandcamp": "https://testuser.bandcamp.com",
+                "instagram": "https://instagram.com/testuser",
+            },
+        )
         self.assertEqual(self.last_request(client).full_url, "https://example.test/api/v1/account")
+
+    def test_account_social_profile_links_are_updated_through_account_envelope(self) -> None:
+        body = json.dumps(
+            {
+                "data": {
+                    "id": "acct_123",
+                    "social_links": {
+                        "bandcamp": "https://testuser.bandcamp.com",
+                        "bluesky": "https://bsky.app/profile/testuser.bsky.social",
+                    },
+                }
+            }
+        ).encode()
+        client = self.client(FakeResponse(body=body))
+
+        result = client.account.update_social_links(
+            {
+                "bandcamp": "https://testuser.bandcamp.com",
+                "bluesky": "https://bsky.app/profile/testuser.bsky.social",
+                "x": None,
+            }
+        )
+
+        request = self.last_request(client)
+        self.assertEqual(request.get_method(), "PATCH")
+        self.assertEqual(request.full_url, "https://example.test/api/v1/account")
+        self.assertEqual(
+            json.loads(request.data.decode("utf-8")),
+            {
+                "account": {
+                    "social_links": {
+                        "bandcamp": "https://testuser.bandcamp.com",
+                        "bluesky": "https://bsky.app/profile/testuser.bsky.social",
+                        "x": None,
+                    }
+                }
+            },
+        )
+        self.assertEqual(
+            result["data"]["social_links"]["bluesky"],
+            "https://bsky.app/profile/testuser.bsky.social",
+        )
 
     def test_get_request_adds_auth_headers_and_query_params(self) -> None:
         client = self.client()

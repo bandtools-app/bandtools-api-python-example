@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from bandtools_client.transport import FileUpload, Transport
-from bandtools_client.types import JsonObject
+from bandtools_client.types import JsonObject, SocialLinks
 
 
 class AccountResource:
@@ -25,6 +25,15 @@ class AccountResource:
         """Update account profile fields and return the updated account."""
 
         return self._transport.request_json("PATCH", "/account", json_body=data)
+
+    def update_social_links(self, social_links: SocialLinks) -> JsonObject:
+        """Update account social profile links and return the updated account.
+
+        Omit a platform to leave it unchanged. Pass ``None`` or an empty string
+        to clear an existing profile link.
+        """
+
+        return self.update({"account": {"social_links": dict(social_links)}})
 
     def download_picture(self) -> bytes:
         """Download the account profile picture as raw bytes."""
