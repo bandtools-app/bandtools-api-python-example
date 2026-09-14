@@ -247,6 +247,17 @@ class BandToolsClientTests(unittest.TestCase):
                 request = self.last_request(client)
                 self.assertIn(f"Content-Type: {content_type}".encode(), request.data)
 
+    def test_attachment_upload_allows_an_explicit_content_type_override(self) -> None:
+        client = self.client(FakeResponse(status=201, body=b'{"data": {"id": "att_123"}}'))
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "track.bin"
+            path.write_bytes(b"audio-bytes")
+            client.newsletters.upload_attachment(path, content_type="audio/mp4")
+
+        request = self.last_request(client)
+        self.assertIn(b"Content-Type: audio/mp4", request.data)
+
     def test_newsletter_updates_pass_collaborator_lock_versions(self) -> None:
         client = self.client()
 
