@@ -164,11 +164,20 @@ class NewslettersResource:
 
         return self._transport.request_json("GET", "/shared-newsletters")
 
-    def upload_attachment(self, file_path: str | Path) -> JsonObject:
-        """Upload a file that can be referenced from newsletter HTML."""
+    def upload_attachment(
+        self,
+        file_path: str | Path,
+        *,
+        content_type: str | None = None,
+    ) -> JsonObject:
+        """Upload a file that can be referenced from newsletter HTML.
+
+        ``content_type`` overrides filename-based detection when needed, such
+        as for an MP4 audio file or a path without an extension.
+        """
 
         return self._transport.request_json(
             "POST",
             "/newsletters/attachments",
-            file_upload=FileUpload("file", Path(file_path)),
+            file_upload=FileUpload("file", Path(file_path), content_type),
         )

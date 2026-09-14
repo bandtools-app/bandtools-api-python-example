@@ -225,7 +225,42 @@ class BandToolsClientTests(unittest.TestCase):
         self.assertEqual(request.get_method(), "POST")
         self.assertIn("multipart/form-data; boundary=", request.headers["Content-type"])
         self.assertIn(b'name="file"; filename="cover.jpg"', request.data)
+        self.assertIn(b"Content-Type: image/jpeg", request.data)
         self.assertIn(b"image-bytes", request.data)
+
+    def test_attachment_uploads_use_api_supported_content_types(self) -> None:
+        client = self.client(FakeResponse(status=201, body=b'{"data": {"id": "att_123"}}'))
+        content_types = {
+            ".pdf": "application/pdf",
+            ".m4a": "audio/mp4",
+            ".mp3": "audio/mpeg",
+            ".mp4": "video/mp4",
+            ".mpeg": "video/mpeg",
+        }
+
+        with tempfile.TemporaryDirectory() as directory:
+            for extension, content_type in content_types.items():
+                path = Path(directory) / f"attachment{extension}"
+                path.write_bytes(b"attachment-bytes")
+                client.newsletters.upload_attachment(path)
+
+                request = self.last_request(client)
+                self.assertIn(f"Content-Type: {content_type}".encode(), request.data)
+
+    def test_newsletter_updates_pass_collaborator_lock_versions(self) -> None:
+        client = self.client()
+
+        client.newsletters.update(
+            "nws_123",
+            {"subject": "Updated subject", "lock_version": 7},
+        )
+
+        request = self.last_request(client)
+        self.assertEqual(request.get_method(), "PATCH")
+        self.assertEqual(
+            json.loads(request.data.decode("utf-8")),
+            {"subject": "Updated subject", "lock_version": 7},
+        )
 
     def test_newsletter_archive_and_duplicate_operations_use_schema_paths(self) -> None:
         client = self.client()

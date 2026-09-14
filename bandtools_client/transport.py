@@ -18,6 +18,22 @@ from bandtools_client.types import JsonObject, QueryParams
 
 FilePart = tuple[str, bytes, str]
 
+MIME_TYPES = {
+    ".csv": "text/csv",
+    ".gif": "image/gif",
+    ".jpeg": "image/jpeg",
+    ".jpg": "image/jpeg",
+    ".m4a": "audio/mp4",
+    ".m4v": "video/mp4",
+    ".mp3": "audio/mpeg",
+    ".mp4": "video/mp4",
+    ".mpeg": "video/mpeg",
+    ".mpg": "video/mpeg",
+    ".pdf": "application/pdf",
+    ".png": "image/png",
+    ".webp": "image/webp",
+}
+
 
 @dataclass(frozen=True)
 class FileUpload:
@@ -184,6 +200,7 @@ class Transport:
         filename = upload.path.name
         content_type = (
             upload.content_type
+            or MIME_TYPES.get(upload.path.suffix.lower())
             or mimetypes.guess_type(filename)[0]
             or "application/octet-stream"
         )
