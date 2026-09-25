@@ -61,7 +61,14 @@ class Transport:
     building urllib requests directly.
     """
 
-    def __init__(self, api_token: str, *, base_url: str, timeout: float) -> None:
+    def __init__(
+        self,
+        api_token: str,
+        *,
+        base_url: str,
+        timeout: float,
+        upload_timeout: float = 120.0,
+    ) -> None:
         """Create a transport for a BandTools API token.
 
         Args:
@@ -78,6 +85,7 @@ class Transport:
         self.api_token = api_token
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
+        self.upload_timeout = upload_timeout
         self._opener = build_opener()
 
     def request_json(
@@ -165,7 +173,8 @@ class Transport:
         request = Request(url, data=body, headers=headers, method=method)
 
         try:
-            with self._opener.open(request, timeout=self.timeout) as response:
+            request_timeout = self.upload_timeout if file_upload is not None else self.timeout
+            with self._opener.open(request, timeout=request_timeout) as response:
                 status_code = response.status
                 response_body = cast(bytes, response.read())
                 response_headers = dict(response.headers.items())

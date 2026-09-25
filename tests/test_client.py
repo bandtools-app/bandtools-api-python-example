@@ -227,6 +227,7 @@ class BandToolsClientTests(unittest.TestCase):
         self.assertIn(b'name="file"; filename="cover.jpg"', request.data)
         self.assertIn(b"Content-Type: image/jpeg", request.data)
         self.assertIn(b"image-bytes", request.data)
+        self.assertEqual(client._opener.timeouts[-1], 120.0)  # type: ignore[attr-defined]
 
     def test_attachment_uploads_use_api_supported_content_types(self) -> None:
         client = self.client(FakeResponse(status=201, body=b'{"data": {"id": "att_123"}}'))

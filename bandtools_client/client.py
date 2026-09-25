@@ -31,6 +31,7 @@ class BandToolsClient:
         *,
         base_url: str = DEFAULT_BASE_URL,
         timeout: float = 30.0,
+        upload_timeout: float = 120.0,
     ) -> None:
         """Create a BandTools API client.
 
@@ -38,9 +39,16 @@ class BandToolsClient:
             api_token: Bearer token from BandTools.
             base_url: API base URL. Defaults to the production v1 API.
             timeout: Per-request timeout in seconds.
+            upload_timeout: Multipart upload timeout in seconds. Defaults to
+                the API's 120-second upload deadline.
         """
 
-        self._transport = Transport(api_token, base_url=base_url, timeout=timeout)
+        self._transport = Transport(
+            api_token,
+            base_url=base_url,
+            timeout=timeout,
+            upload_timeout=upload_timeout,
+        )
         self.subscribers = SubscribersResource(self._transport)
         self.account = AccountResource(self._transport)
         self.newsletters = NewslettersResource(self._transport)
@@ -48,7 +56,12 @@ class BandToolsClient:
         self.webhooks = WebhooksResource(self._transport)
 
     @classmethod
-    def from_environment(cls, *, timeout: float = 30.0) -> BandToolsClient:
+    def from_environment(
+        cls,
+        *,
+        timeout: float = 30.0,
+        upload_timeout: float = 120.0,
+    ) -> BandToolsClient:
         """Create a client from ``BANDTOOLS_API_TOKEN`` and ``BANDTOOLS_API_URL``.
 
         ``BANDTOOLS_API_URL`` is optional. When it is not set, the production
@@ -56,6 +69,8 @@ class BandToolsClient:
 
         Args:
             timeout: Per-request timeout in seconds.
+            upload_timeout: Multipart upload timeout in seconds. Defaults to
+                the API's 120-second upload deadline.
 
         Raises:
             KeyError: If ``BANDTOOLS_API_TOKEN`` is not set.
@@ -65,6 +80,7 @@ class BandToolsClient:
             os.environ["BANDTOOLS_API_TOKEN"],
             base_url=os.environ.get("BANDTOOLS_API_URL", cls.DEFAULT_BASE_URL),
             timeout=timeout,
+            upload_timeout=upload_timeout,
         )
 
     @property
