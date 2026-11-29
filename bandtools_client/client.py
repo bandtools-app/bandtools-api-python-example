@@ -7,6 +7,7 @@ from typing import Any
 
 from bandtools_client.resources.account import AccountResource
 from bandtools_client.resources.automatic_newsletters import AutomaticNewslettersResource
+from bandtools_client.resources.media_library import MediaLibraryResource
 from bandtools_client.resources.newsletters import NewslettersResource
 from bandtools_client.resources.subscribers import SubscribersResource
 from bandtools_client.resources.webhooks import WebhooksResource
@@ -52,6 +53,7 @@ class BandToolsClient:
         self.subscribers = SubscribersResource(self._transport)
         self.account = AccountResource(self._transport)
         self.newsletters = NewslettersResource(self._transport)
+        self.media_library = MediaLibraryResource(self._transport)
         self.automatic_newsletters = AutomaticNewslettersResource(self._transport)
         self.webhooks = WebhooksResource(self._transport)
 

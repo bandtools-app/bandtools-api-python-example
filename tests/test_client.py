@@ -3,11 +3,13 @@ from __future__ import annotations
 import json
 import tempfile
 import unittest
+from email.message import Message
 from io import BytesIO
 from pathlib import Path
 from unittest.mock import patch
 from urllib.error import HTTPError, URLError
-from urllib.request import Request
+from urllib.parse import parse_qs, urlsplit
+from urllib.request import HTTPSHandler, Request, addinfourl
 
 from bandtools_client import BandToolsAPIError, BandToolsClient, BandToolsConnectionError
 
@@ -60,6 +62,125 @@ class BandToolsClientTests(unittest.TestCase):
 
     def last_request(self, client: BandToolsClient) -> Request:
         return client._opener.requests[-1]  # type: ignore[attr-defined]
+
+    def test_media_list_preserves_properties_and_sends_repeated_tags(self) -> None:
+        body = {
+            "data": [{"id": "med_1", "frame_rate": 29.97}],
+            "meta": {"pagination": {"unknown_tags": ["press & radio"]}},
+        }
+        client = self.client(FakeResponse(body=json.dumps(body).encode()))
+
+        self.assertEqual(client.media_library.list(
+            page=2, per_page=5, status="removed", media_type="video",
+            sort="size_desc", tags=["live", "press & radio"],
+        ), body)
+        url = urlsplit(self.last_request(client).full_url)
+        self.assertEqual(url.path, "/api/v1/media-library")
+        self.assertEqual(parse_qs(url.query), {
+            "page": ["2"], "per_page": ["5"], "status": ["removed"],
+            "type": ["video"], "sort": ["size_desc"], "tags[]": ["live", "press & radio"],
+        })
+
+    def test_media_upload_and_enrolment_return_status_and_location(self) -> None:
+        location = "https://example.test/api/v1/media-library/med_1"
+        body = {"data": {"id": "med_1", "state": "processing"}}
+        client = self.client(FakeResponse(
+            202, json.dumps(body).encode(),
+            {"Content-Type": "application/json", "Location": location},
+        ))
+        with tempfile.TemporaryDirectory() as directory:
+            upload = Path(directory) / "track.bin"
+            upload.write_bytes(b"\xff")
+            result = client.media_library.upload(
+                upload, tags=["live", "café"], mode="batch", content_type="audio/mp4"
+            )
+        self.assertEqual((result.status_code, result.location, result.body), (202, location, body))
+        request = self.last_request(client)
+        self.assertEqual((request.get_method(), urlsplit(request.full_url).path),
+                         ("POST", "/api/v1/media-library"))
+        self.assertIn(b'name="file"; filename="track.bin"', request.data)
+        self.assertIn(b"Content-Type: audio/mp4\r\n\r\n\xff", request.data)
+        self.assertIn(b'name="tags[]"\r\n\r\nlive', request.data)
+        self.assertIn('name="tags[]"\r\n\r\ncafé'.encode(), request.data)
+        self.assertIn(b'name="mode"\r\n\r\nbatch', request.data)
+
+        self.assertEqual(client.media_library.enrol("att_1", tags=["press"], mode="batch"), result)
+        request = self.last_request(client)
+        self.assertEqual((request.get_method(), urlsplit(request.full_url).path),
+                         ("POST", "/api/v1/media-library"))
+        self.assertEqual(json.loads(request.data), {
+            "attachment_id": "att_1", "tags": ["press"], "mode": "batch",
+        })
+        self.assertEqual(client._opener.timeouts, [120.0, 120.0])  # type: ignore[attr-defined]
+
+    def test_media_item_and_deletion_methods_use_the_documented_routes(self) -> None:
+        location = "https://example.test/api/v1/media-library/deletions/mpr_1"
+        client = self.client(FakeResponse(
+            202, b'{"data":{"id":"mpr_1","state":"queued"}}',
+            {"Content-Type": "application/json", "location": location},
+        ))
+        media = client.media_library
+        media.get("med_1")
+        media.update_tags("med_1", tags=[], lock_version=0)
+        media.restore("med_1")
+        deletion = media.purge("med_1")
+        self.assertEqual((deletion.status_code, deletion.location), (202, location))
+        self.assertEqual(deletion.body["data"]["id"], "mpr_1")
+        media.get_deletion("mpr_1")
+        media.list_tags()
+        media.storage()
+        requests = client._opener.requests  # type: ignore[attr-defined]
+        self.assertEqual([(r.get_method(), urlsplit(r.full_url).path) for r in requests], [
+            ("GET", "/api/v1/media-library/med_1"),
+            ("PATCH", "/api/v1/media-library/med_1"),
+            ("POST", "/api/v1/media-library/med_1/restore"),
+            ("POST", "/api/v1/media-library/med_1/purge"),
+            ("GET", "/api/v1/media-library/deletions/mpr_1"),
+            ("GET", "/api/v1/media-library/tags"),
+            ("GET", "/api/v1/media-library/storage"),
+        ])
+        self.assertEqual(json.loads(requests[1].data), {"tags": [], "lock_version": 0})
+
+        client = self.client(FakeResponse(204, b""))
+        self.assertIsNone(client.media_library.remove("med_1"))
+        request = self.last_request(client)
+        self.assertEqual((request.get_method(), urlsplit(request.full_url).path),
+                         ("DELETE", "/api/v1/media-library/med_1"))
+
+    def test_media_download_does_not_follow_storage_redirect(self) -> None:
+        url = "https://example.test/api/v1/media-library/med_1/download"
+        location = "https://storage.example.test/signed"
+        headers = Message()
+        headers["Location"] = location
+        response = addinfourl(BytesIO(b""), headers, url, 302)
+        response.msg = "Found"
+
+        with patch.object(HTTPSHandler, "https_open", return_value=response) as https_open:
+            client = BandToolsClient("test-token", base_url="https://example.test/api/v1")
+            self.assertEqual(client.media_library.download_url("med_1"), location)
+
+        self.assertEqual(https_open.call_count, 1)
+        request = https_open.call_args.args[0]
+        self.assertEqual(request.full_url, url)
+        self.assertEqual(request.get_header("Authorization"), "Bearer test-token")
+
+    def test_api_errors_preserve_codes_and_media_recovery_headers(self) -> None:
+        url = "https://example.test/api/v1/media-library"
+        location = f"{url}/med_1"
+        headers = Message()
+        headers["Location"] = location
+        headers["Retry-After"] = "5"
+        body = BytesIO(b'{"error":{"code":"storage_unavailable","message":"Retry later"}}')
+        client = self.client(HTTPError(url, 503, "Unavailable", headers, body))
+
+        with self.assertRaises(BandToolsAPIError) as raised:
+            client.media_library.enrol("att_1")
+
+        error = raised.exception
+        self.assertEqual(error.status_code, 503)
+        self.assertEqual(error.code, "storage_unavailable")
+        self.assertEqual(error.location, location)
+        self.assertEqual(error.retry_after, "5")
 
     def test_client_can_be_created_from_environment_with_custom_api_url(self) -> None:
         with patch.dict(

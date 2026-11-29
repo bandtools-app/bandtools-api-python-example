@@ -7,10 +7,21 @@ schema and the public API reference.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import Any, TypedDict
 
 JsonObject = dict[str, Any]
-QueryParams = dict[str, str | int | bool | None]
+QueryParams = dict[str, str | int | bool | Sequence[str] | None]
+
+
+@dataclass(frozen=True)
+class JsonResponse:
+    """JSON response with the HTTP status and optional polling URL."""
+
+    status_code: int
+    location: str | None
+    body: JsonObject
 
 
 class SocialLinks(TypedDict, total=False):
