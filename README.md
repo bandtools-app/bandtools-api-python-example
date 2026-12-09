@@ -85,6 +85,25 @@ print(status)
 Creating a subscriber can return `sending_paused` (422) or
 `confirmation_limit_reached` (429) when a confirmation email needs to be sent.
 
+Search by email address with `q`, list the newsletters a subscriber has
+received, and review subscriber activity. Activity responses include totals for
+each action in `meta.counts`.
+
+```python
+matches = client.subscribers.list(q="example.com")
+received = client.subscribers.list_deliveries(subscriber_id, sort="sent_asc")
+activity = client.subscribers.list_activity(action="Unsubscribed")
+print(matches, received, activity["meta"]["counts"])
+```
+
+Export confirmed subscribers as JSON (a list of dictionaries) or CSV (a string).
+Exports are limited to three per account per hour.
+
+```python
+exported = client.subscribers.export()
+csv_text = client.subscribers.export(format="csv")
+```
+
 ### Account Settings
 
 Read and update account, app, newsletter, theme, page design, and confirmation email settings.
@@ -145,6 +164,44 @@ client.account.update_page_design(
 )
 ```
 
+Preview unsaved page designs and confirmation emails before saving them. Each
+preview takes the same body as the corresponding update and returns the
+rendered HTML in `data.html`.
+
+```python
+page_preview = client.account.preview_page_design(
+    "subscribe", {"subscribe_page": {"content": "<p>Join us.</p>"}}
+)
+email_preview = client.account.preview_confirmation_email(
+    {"confirmation_email": {"subject": "Please confirm"}}
+)
+print(page_preview["data"]["html"], email_preview["data"]["html"])
+```
+
+Check plan usage, and get the subscribe link and embeddable form.
+
+```python
+usage = client.account.get_usage()
+print(usage["data"]["newsletters_this_month"], usage["data"]["newsletter_limit"])
+
+share = client.account.get_share()
+print(share["data"]["subscribe_url"], share["data"]["embed_code"])
+```
+
+SendTo settings require the `newsletter_from_email` feature and a read/write
+token, because the private address can submit newsletters. Regenerating the
+address stops mail to the previous one from creating newsletters.
+
+```python
+send_to = client.account.get_send_to_settings()
+print(send_to["data"]["address"])
+
+client.account.update_send_to_settings(
+    {"send_to_settings": {"send_to_public": True, "send_to_reply_to_enabled": False}}
+)
+client.account.regenerate_send_to_address()
+```
+
 Social profile links are keyed by platform. Supported keys are `bandcamp`, `bluesky`, `facebook`, `instagram`, `soundcloud`, `spotify`, `tiktok`, `x`, and `youtube`. Omit a platform to leave it unchanged, or send `None` or an empty string to clear it.
 
 ### Newsletters
@@ -160,6 +217,36 @@ draft = client.newsletters.create(
 )
 
 client.newsletters.send_preview(draft["data"]["id"], "you@example.com")
+```
+
+List newsletters by `status` (`draft`, `sent`, `scheduled`, or `held`). Add
+`archived=True` for newsletters shown in the public archive, or
+`open_review=True` for held newsletters whose review is still open. Sort drafts
+by when they were last saved with `updated_desc` or `updated_asc`.
+
+```python
+recent_drafts = client.newsletters.list(status="draft", sort="updated_desc")
+archived = client.newsletters.list(status="sent", archived=True, per_page=1)
+print(archived["meta"]["pagination"]["total"])
+in_review = client.newsletters.list(status="held", open_review=True)
+```
+
+Render unsaved content with merge tags filled in, without saving or emailing
+it. The response contains `data.subject` and `data.html`.
+
+```python
+rendered = client.newsletters.render_preview(
+    {"subject": "Spring tour dates", "message": "<p>Tickets are on sale now.</p>"}
+)
+print(rendered["data"]["html"])
+```
+
+Delete every unscheduled draft at once. The response gives the number removed
+in `data.removed`. This is limited to three requests per credential per hour.
+
+```python
+removal = client.newsletters.delete_all_drafts()
+print(removal["data"]["removed"])
 ```
 
 Creation also accepts `scheduled_for` when the account has the scheduling
@@ -196,6 +283,26 @@ Sending submits a newsletter for assessment. Check `moderation_status` and
 `sending_paused` or `plan_limit_reached`. Once the newsletter has been sent,
 you can change its archive placement.
 
+Appeal a rejected newsletter, or withdraw one awaiting review back to drafts.
+Both return the updated newsletter, or raise a 409 `conflict` when the action
+is not available.
+
+```python
+client.newsletters.appeal(newsletter_id)
+client.newsletters.withdraw(newsletter_id)
+```
+
+List the recipients of a sent newsletter. Filter by delivery status with
+`filter` and search by email address with `q`. `meta.counts` gives the number
+of deliveries with each status before filtering.
+
+```python
+recipients = client.newsletters.list_deliveries(
+    newsletter_id, filter="permanent_fail", q="example.com"
+)
+print(recipients["meta"]["counts"])
+```
+
 ```python
 client.newsletters.add_to_archive(newsletter_id)
 client.newsletters.pin(newsletter_id)
@@ -231,7 +338,8 @@ Collaborator and lock helpers are available for shared editing workflows.
 Invitations can return `sending_paused` (422) during a pause or suspension.
 
 ```python
-client.newsletters.invite_collaborator(newsletter_id, "collaborator@example.com")
+invitation = client.newsletters.invite_collaborator(newsletter_id, "collaborator@example.com")
+client.newsletters.resend_collaborator_invitation(newsletter_id, invitation["data"]["id"])
 collaborators = client.newsletters.list_collaborators(newsletter_id)
 
 lock = client.newsletters.acquire_lock(newsletter_id)
@@ -274,8 +382,8 @@ item at that location before resubmitting the file. Repeating JSON enrolment
 with the same attachment ID reuses its reservation.
 
 A ready item’s `attachment_id` can be used in a newsletter’s
-`<attachment id="att_…"></attachment>` reference. The download helper returns
-the original’s storage URL. Fetch it separately without the BandTools bearer
+`<attachment id="att_…"></attachment>` reference. The download and preview
+helpers return the original’s storage URL. Fetch it separately without the BandTools bearer
 token. Private storage URLs expire after five minutes.
 
 Use the current `lock_version` when replacing tags. An empty tag array clears
@@ -292,7 +400,31 @@ item_id = upload.body["data"]["id"]
 
 enrolled = media.enrol("att_123", tags=["press"])
 page = media.list(media_type="image", tags=["tour"], per_page=10)
+untagged = media.list(untagged=True)
 tags = media.list_tags()
+```
+
+Before uploading, check whether files are already in the library. Send 1–40
+files with a Base64 MD5 checksum, byte size, and content type. `data.matches`
+has one entry per file, in order, which is `None` when there is no match. Read
+tokens can use this lookup.
+
+```python
+import base64
+import hashlib
+from pathlib import Path
+
+data = Path("poster.jpg").read_bytes()
+duplicates = media.find_duplicates(
+    [
+        {
+            "checksum": base64.b64encode(hashlib.md5(data).digest()).decode(),
+            "byte_size": len(data),
+            "content_type": "image/jpeg",
+        }
+    ]
+)
+print(duplicates["data"]["matches"][0])
 ```
 
 Once the item is ready, use its current lock version to update it.
@@ -301,6 +433,11 @@ Once the item is ready, use its current lock version to update it.
 item = media.get(item_id)
 media.update_tags(item_id, tags=["tour", "press"], lock_version=item["data"]["lock_version"])
 url = media.download_url(item_id)
+
+# A WebP thumbnail (or video poster) as bytes, when `thumbnail_url` is set.
+thumbnail = media.thumbnail(item_id)
+# The storage URL for viewing the original inline, when `preview_url` is set.
+preview_url = media.preview_url(item_id)
 
 media.remove(item_id)
 media.restore(item_id)

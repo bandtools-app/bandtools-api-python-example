@@ -54,6 +54,31 @@ class AccountResource:
 
         self._transport.request_none("DELETE", "/account/picture")
 
+    def get_usage(self) -> JsonObject:
+        """Return plan usage and limits."""
+
+        return self._transport.request_json("GET", "/account/usage")
+
+    def get_share(self) -> JsonObject:
+        """Return the public subscribe URL and embeddable form HTML."""
+
+        return self._transport.request_json("GET", "/account/share")
+
+    def get_send_to_settings(self) -> JsonObject:
+        """Return the private SendTo address and its options."""
+
+        return self._transport.request_json("GET", "/account/send-to-settings")
+
+    def update_send_to_settings(self, data: JsonObject) -> JsonObject:
+        """Update SendTo options wrapped in ``send_to_settings``."""
+
+        return self._transport.request_json("PATCH", "/account/send-to-settings", json_body=data)
+
+    def regenerate_send_to_address(self) -> JsonObject:
+        """Replace the private SendTo address and return the updated settings."""
+
+        return self._transport.request_json("POST", "/account/send-to-settings/regenerate")
+
     def get_settings(self) -> JsonObject:
         """Return BandTools dashboard app settings."""
 
@@ -118,6 +143,15 @@ class AccountResource:
             json_body=data,
         )
 
+    def preview_page_design(self, page: str, data: JsonObject) -> JsonObject:
+        """Render unsaved page design changes and return the HTML in ``data.html``."""
+
+        return self._transport.request_json(
+            "POST",
+            f"/account/{self._page_slug(page)}-page/preview",
+            json_body=data,
+        )
+
     def upload_page_background_image(self, page: str, image_path: str | Path) -> None:
         """Upload a background image for a subscriber-facing page."""
 
@@ -144,6 +178,13 @@ class AccountResource:
         """Update the double opt-in confirmation email settings."""
 
         return self._transport.request_json("PATCH", "/account/confirmation-email", json_body=data)
+
+    def preview_confirmation_email(self, data: JsonObject) -> JsonObject:
+        """Render unsaved confirmation email changes and return the HTML in ``data.html``."""
+
+        return self._transport.request_json(
+            "POST", "/account/confirmation-email/preview", json_body=data
+        )
 
     @staticmethod
     def _page_slug(page: str) -> str:

@@ -7,7 +7,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from bandtools_client.transport import FileUpload, Transport
-from bandtools_client.types import JsonObject, JsonResponse
+from bandtools_client.types import DuplicateCandidate, JsonObject, JsonResponse
 
 PATH = "/media-library"
 
@@ -31,8 +31,12 @@ class MediaLibraryResource:
         media_type: str | None = None,
         sort: str | None = None,
         tags: Sequence[str] = (),
+        untagged: bool = False,
     ) -> JsonObject:
-        """List active or removed items, with optional filters."""
+        """List active or removed items, with optional filters.
+
+        ``untagged`` returns items without tags and cannot be combined with ``tags``.
+        """
         return self._transport.request_json(
             "GET",
             PATH,
@@ -42,8 +46,19 @@ class MediaLibraryResource:
                 "status": status,
                 "type": media_type,
                 "sort": sort,
+                "untagged": "1" if untagged else None,
                 "tags[]": tags,
             },
+        )
+
+    def find_duplicates(self, files: Sequence[DuplicateCandidate]) -> JsonObject:
+        """Look up 1–40 files by Base64 MD5 checksum, byte size and content type.
+
+        ``data.matches`` has one entry per file, in order, or ``None`` when
+        there is no match.
+        """
+        return self._transport.request_json(
+            "POST", f"{PATH}/duplicates", json_body={"files": [dict(file) for file in files]}
         )
 
     def get(self, item_id: str) -> JsonObject:
@@ -98,6 +113,14 @@ class MediaLibraryResource:
     def download_url(self, item_id: str) -> str:
         """Get the original's storage URL for an unauthenticated request."""
         return self._transport.request_redirect(f"{_item_path(item_id)}/download")
+
+    def thumbnail(self, item_id: str) -> bytes:
+        """Download the item's WebP thumbnail or video poster."""
+        return self._transport.request_bytes("GET", f"{_item_path(item_id)}/thumbnail")
+
+    def preview_url(self, item_id: str) -> str:
+        """Get the storage URL for viewing a ready original inline."""
+        return self._transport.request_redirect(f"{_item_path(item_id)}/preview")
 
     def restore(self, item_id: str) -> JsonObject:
         """Restore an item to the active library."""

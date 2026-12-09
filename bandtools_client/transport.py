@@ -152,6 +152,12 @@ class Transport:
             raise BandToolsAPIError(0, "Expected a binary response")
         return body
 
+    def request_text(self, method: str, path: str, *, query: QueryParams | None = None) -> str:
+        """Send a request and return its response body as UTF-8 text."""
+
+        _, _, body = self._request(method, path, query=query)
+        return body.decode("utf-8")
+
     def request_redirect(self, path: str) -> str:
         """Return a 302 Location without following it."""
 

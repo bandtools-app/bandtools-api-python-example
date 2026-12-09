@@ -22,19 +22,46 @@ class NewslettersResource:
         page: int | None = None,
         per_page: int | None = None,
         status: str | None = None,
+        sort: str | None = None,
+        archived: bool = False,
+        open_review: bool = False,
     ) -> JsonObject:
         """Return a paginated list of newsletters.
 
         Args:
             page: Page number to fetch.
             per_page: Number of newsletters per page.
-            status: Optional API-supported newsletter status filter.
+            status: ``draft``, ``sent``, ``scheduled`` or ``held``.
+            sort: API-supported sort order, such as ``updated_desc``.
+            archived: List only newsletters shown in the public archive.
+            open_review: List only held newsletters whose review is still open.
         """
 
         return self._transport.request_json(
             "GET",
             "/newsletters",
-            query={"page": page, "per_page": per_page, "status": status},
+            query={
+                "page": page,
+                "per_page": per_page,
+                "status": status,
+                "sort": sort,
+                "archived": "true" if archived else None,
+                "open_review": "true" if open_review else None,
+            },
+        )
+
+    def delete_all_drafts(self) -> JsonObject:
+        """Delete every unscheduled draft and return the number removed."""
+
+        return self._transport.request_json(
+            "DELETE", "/newsletters", query={"status": "draft", "confirm": "true"}
+        )
+
+    def render_preview(self, data: JsonObject) -> JsonObject:
+        """Render unsaved ``subject`` and ``message`` HTML without saving or sending."""
+
+        return self._transport.request_json(
+            "POST", "/newsletters/rendered-preview", json_body=data
         )
 
     def create(self, data: JsonObject) -> JsonObject:
@@ -112,6 +139,41 @@ class NewslettersResource:
 
         return self._transport.request_json("DELETE", f"/newsletters/{newsletter_id}/schedule")
 
+    def appeal(self, newsletter_id: str) -> JsonObject:
+        """Appeal the review decision for a rejected newsletter."""
+
+        return self._transport.request_json("POST", f"/newsletters/{newsletter_id}/appeal")
+
+    def withdraw(self, newsletter_id: str) -> JsonObject:
+        """Return a newsletter awaiting review to drafts."""
+
+        return self._transport.request_json("POST", f"/newsletters/{newsletter_id}/withdraw")
+
+    def list_deliveries(
+        self,
+        newsletter_id: str,
+        *,
+        page: int | None = None,
+        per_page: int | None = None,
+        filter: str | None = None,
+        q: str | None = None,
+    ) -> JsonObject:
+        """Return the recipients of a sent newsletter.
+
+        Args:
+            newsletter_id: BandTools newsletter ID.
+            page: Page number to fetch.
+            per_page: Number of deliveries per page.
+            filter: Delivery status, such as ``delivered`` or ``permanent_fail``.
+            q: Show only deliveries whose email address contains this text.
+        """
+
+        return self._transport.request_json(
+            "GET",
+            f"/newsletters/{newsletter_id}/deliveries",
+            query={"page": page, "per_page": per_page, "filter": filter, "q": q},
+        )
+
     def pin(self, newsletter_id: str) -> JsonObject:
         """Pin an archived newsletter on subscriber-facing pages."""
 
@@ -134,6 +196,15 @@ class NewslettersResource:
             "POST",
             f"/newsletters/{newsletter_id}/collaborators",
             json_body={"email_address": email_address},
+        )
+
+    def resend_collaborator_invitation(
+        self, newsletter_id: str, collaborator_id: int | str
+    ) -> JsonObject:
+        """Resend a pending collaborator invitation."""
+
+        return self._transport.request_json(
+            "POST", f"/newsletters/{newsletter_id}/collaborators/{collaborator_id}/resend"
         )
 
     def revoke_collaborator(self, newsletter_id: str, collaborator_id: str) -> None:

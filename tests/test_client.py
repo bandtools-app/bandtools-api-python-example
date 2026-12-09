@@ -448,6 +448,166 @@ class BandToolsClientTests(unittest.TestCase):
             {"scheduled_for": "2026-06-01T10:00:00Z"},
         )
 
+    def calls(self, client: BandToolsClient) -> list[tuple[str, str]]:
+        summary = []
+        for request in client._opener.requests:  # type: ignore[attr-defined]
+            url = urlsplit(request.full_url)
+            path = f"{url.path}?{url.query}" if url.query else url.path
+            summary.append((request.get_method(), path))
+        return summary
+
+    def test_subscriber_search_deliveries_and_activity_use_query_params(self) -> None:
+        client = self.client()
+
+        client.subscribers.list(per_page=10, q="fan@")
+        client.subscribers.list_deliveries("sub_1", page=2, per_page=5, sort="sent_asc")
+        client.subscribers.list_activity(page=3, action="Unsubscribed")
+
+        self.assertEqual(self.calls(client), [
+            ("GET", "/api/v1/subscribers?per_page=10&q=fan%40"),
+            ("GET", "/api/v1/subscribers/sub_1/deliveries?page=2&per_page=5&sort=sent_asc"),
+            ("GET", "/api/v1/subscribers/activity?page=3&action=Unsubscribed"),
+        ])
+
+    def test_subscriber_export_returns_json_rows_or_csv_text(self) -> None:
+        rows = [{"email_address": "fan@example.com", "subscribe_date": "2026-12-01T10:00:00Z"}]
+        client = self.client(FakeResponse(body=json.dumps(rows).encode()))
+        self.assertEqual(client.subscribers.export(), rows)
+
+        csv = "email_address,subscribe_date\nfan@example.com,2026-12-01\n"
+        csv_response = FakeResponse(body=csv.encode(), headers={"Content-Type": "text/csv"})
+        csv_client = self.client(csv_response)
+        self.assertEqual(csv_client.subscribers.export(format="csv"), csv)
+
+        self.assertEqual(self.calls(client), [("GET", "/api/v1/subscribers/export?format=json")])
+        self.assertEqual(self.calls(csv_client), [("GET", "/api/v1/subscribers/export?format=csv")])
+
+    def test_subscriber_export_rate_limit_raises_api_error_with_retry_after(self) -> None:
+        headers = Message()
+        headers["Retry-After"] = "3600"
+        body = BytesIO(b'{"error":{"code":"rate_limited","message":"Too many exports"}}')
+        url = "https://example.test/api/v1/subscribers/export"
+        client = self.client(HTTPError(url, 429, "Too Many Requests", headers, body))
+
+        with self.assertRaises(BandToolsAPIError) as raised:
+            client.subscribers.export()
+
+        self.assertEqual(raised.exception.status_code, 429)
+        self.assertEqual(raised.exception.retry_after, "3600")
+
+    def test_account_usage_sharing_send_to_and_previews_use_documented_routes(self) -> None:
+        client = self.client(FakeResponse(body=b'{"data": {"html": "<p>Preview</p>"}}'))
+
+        client.account.get_usage()
+        client.account.get_share()
+        client.account.get_send_to_settings()
+        client.account.update_send_to_settings({"send_to_settings": {"send_to_public": True}})
+        client.account.regenerate_send_to_address()
+        self.assertEqual(
+            client.account.preview_page_design(
+                "archive", {"archive_page": {"content": "<p>Hi</p>"}}
+            ),
+            {"data": {"html": "<p>Preview</p>"}},
+        )
+        client.account.preview_confirmation_email({"confirmation_email": {"subject": "Confirm"}})
+
+        self.assertEqual(self.calls(client), [
+            ("GET", "/api/v1/account/usage"),
+            ("GET", "/api/v1/account/share"),
+            ("GET", "/api/v1/account/send-to-settings"),
+            ("PATCH", "/api/v1/account/send-to-settings"),
+            ("POST", "/api/v1/account/send-to-settings/regenerate"),
+            ("POST", "/api/v1/account/archive-page/preview"),
+            ("POST", "/api/v1/account/confirmation-email/preview"),
+        ])
+        requests = client._opener.requests  # type: ignore[attr-defined]
+        self.assertEqual(
+            json.loads(requests[3].data), {"send_to_settings": {"send_to_public": True}}
+        )
+        self.assertEqual(json.loads(requests[5].data), {"archive_page": {"content": "<p>Hi</p>"}})
+        self.assertEqual(
+            json.loads(requests[6].data), {"confirmation_email": {"subject": "Confirm"}}
+        )
+        with self.assertRaises(ValueError):
+            client.account.preview_page_design("landing", {})
+
+    def test_newsletter_filters_review_actions_deliveries_and_previews(self) -> None:
+        client = self.client(FakeResponse(body=b'{"data": {"removed": 2}}'))
+
+        client.newsletters.list(status="sent", per_page=1, archived=True)
+        client.newsletters.list(status="held", open_review=True)
+        client.newsletters.list(status="draft", sort="updated_desc")
+        self.assertEqual(client.newsletters.delete_all_drafts(), {"data": {"removed": 2}})
+        client.newsletters.render_preview({"subject": "Hello", "message": "<p>Hi</p>"})
+        client.newsletters.appeal("nws_1")
+        client.newsletters.withdraw("nws_1")
+        client.newsletters.list_deliveries("nws_1", page=2, filter="permanent_fail", q="example")
+        client.newsletters.resend_collaborator_invitation("nws_1", 7)
+
+        self.assertEqual(self.calls(client), [
+            ("GET", "/api/v1/newsletters?per_page=1&status=sent&archived=true"),
+            ("GET", "/api/v1/newsletters?status=held&open_review=true"),
+            ("GET", "/api/v1/newsletters?status=draft&sort=updated_desc"),
+            ("DELETE", "/api/v1/newsletters?status=draft&confirm=true"),
+            ("POST", "/api/v1/newsletters/rendered-preview"),
+            ("POST", "/api/v1/newsletters/nws_1/appeal"),
+            ("POST", "/api/v1/newsletters/nws_1/withdraw"),
+            ("GET", "/api/v1/newsletters/nws_1/deliveries?page=2&filter=permanent_fail&q=example"),
+            ("POST", "/api/v1/newsletters/nws_1/collaborators/7/resend"),
+        ])
+        requests = client._opener.requests  # type: ignore[attr-defined]
+        self.assertEqual(json.loads(requests[4].data), {"subject": "Hello", "message": "<p>Hi</p>"})
+
+    def test_newsletter_appeal_conflict_raises_api_error(self) -> None:
+        body = BytesIO(b'{"error":{"code":"conflict","message":"The appeal window has closed"}}')
+        url = "https://example.test/api/v1/newsletters/nws_1/appeal"
+        client = self.client(HTTPError(url, 409, "Conflict", Message(), body))
+
+        with self.assertRaises(BandToolsAPIError) as raised:
+            client.newsletters.appeal("nws_1")
+
+        self.assertEqual(raised.exception.status_code, 409)
+        self.assertEqual(raised.exception.message, "The appeal window has closed")
+
+    def test_media_untagged_filter_and_duplicate_lookup(self) -> None:
+        body = {"data": {"matches": [{"id": "med_1", "filename": "a.png", "removed": False}, None]}}
+        client = self.client(FakeResponse(body=json.dumps(body).encode()))
+        files = [
+            {"checksum": "rL0Y20zC+Fzt72VPzMSk2A==", "byte_size": 3, "content_type": "image/png"},
+            {"checksum": "CY9rzUYh03PK3k6DJie09g==", "byte_size": 4, "content_type": "audio/mpeg"},
+        ]
+
+        client.media_library.list(untagged=True)
+        self.assertEqual(client.media_library.find_duplicates(files), body)  # type: ignore[arg-type]
+
+        self.assertEqual(self.calls(client), [
+            ("GET", "/api/v1/media-library?untagged=1"),
+            ("POST", "/api/v1/media-library/duplicates"),
+        ])
+        requests = client._opener.requests  # type: ignore[attr-defined]
+        self.assertEqual(json.loads(requests[1].data), {"files": files})
+
+    def test_media_thumbnail_returns_bytes(self) -> None:
+        client = self.client(FakeResponse(body=b"RIFF", headers={"Content-Type": "image/webp"}))
+
+        self.assertEqual(client.media_library.thumbnail("med_1"), b"RIFF")
+        self.assertEqual(self.calls(client), [("GET", "/api/v1/media-library/med_1/thumbnail")])
+
+    def test_media_preview_does_not_follow_storage_redirect(self) -> None:
+        url = "https://example.test/api/v1/media-library/med_1/preview"
+        location = "https://storage.example.test/preview"
+        headers = Message()
+        headers["Location"] = location
+        response = addinfourl(BytesIO(b""), headers, url, 302)
+        response.msg = "Found"
+
+        with patch.object(HTTPSHandler, "https_open", return_value=response) as https_open:
+            client = BandToolsClient("test-token", base_url="https://example.test/api/v1")
+            self.assertEqual(client.media_library.preview_url("med_1"), location)
+
+        self.assertEqual(https_open.call_count, 1)
+        self.assertEqual(https_open.call_args.args[0].full_url, url)
+
     def test_api_error_uses_error_message_from_json_response(self) -> None:
         body = json.dumps({"error": {"message": "Email address is invalid"}}).encode()
         error = HTTPError(

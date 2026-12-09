@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import Any, TypedDict
 
 JsonObject = dict[str, Any]
+JsonArray = list[JsonObject]
 QueryParams = dict[str, str | int | bool | Sequence[str] | None]
 
 
@@ -22,6 +23,14 @@ class JsonResponse:
     status_code: int
     location: str | None
     body: JsonObject
+
+
+class DuplicateCandidate(TypedDict):
+    """A file to look up in the media library before uploading it."""
+
+    checksum: str
+    byte_size: int
+    content_type: str
 
 
 class SocialLinks(TypedDict, total=False):
