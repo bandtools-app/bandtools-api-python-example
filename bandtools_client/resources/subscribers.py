@@ -93,6 +93,16 @@ class SubscribersResource:
 
         return self._transport.request_json("DELETE", "/subscribers", query={"confirm": "true"})
 
+    def bulk_delete(self, subscriber_ids: Sequence[str]) -> JsonObject:
+        """Remove up to 500 subscribers by ID.
+
+        IDs that are not on the list are returned in ``data.not_found``.
+        """
+
+        return self._transport.request_json(
+            "POST", "/subscribers/bulk-delete", json_body={"ids": list(subscriber_ids)}
+        )
+
     def get(self, subscriber_id: str) -> JsonObject:
         """Return one subscriber by BandTools subscriber ID."""
 

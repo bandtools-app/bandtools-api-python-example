@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from pathlib import Path
 
 from bandtools_client.transport import FileUpload, Transport
@@ -55,6 +56,17 @@ class NewslettersResource:
 
         return self._transport.request_json(
             "DELETE", "/newsletters", query={"status": "draft", "confirm": "true"}
+        )
+
+    def bulk_delete(self, newsletter_ids: Sequence[str]) -> JsonObject:
+        """Delete up to 500 drafts by ID.
+
+        Scheduled and sent newsletters are returned in ``data.skipped``, and
+        unknown IDs in ``data.not_found``.
+        """
+
+        return self._transport.request_json(
+            "POST", "/newsletters/bulk-delete", json_body={"ids": list(newsletter_ids)}
         )
 
     def render_preview(self, data: JsonObject) -> JsonObject:

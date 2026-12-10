@@ -608,6 +608,36 @@ class BandToolsClientTests(unittest.TestCase):
         self.assertEqual(https_open.call_count, 1)
         self.assertEqual(https_open.call_args.args[0].full_url, url)
 
+    def test_bulk_deletion_posts_chosen_subscriber_and_draft_ids(self) -> None:
+        body = {"data": {"removed": 1, "skipped": ["nws_sent"], "not_found": ["nws_gone"]}}
+        client = self.client(FakeResponse(body=json.dumps(body).encode()))
+
+        client.subscribers.bulk_delete(("hash_1", "hash_2"))
+        self.assertEqual(client.newsletters.bulk_delete(["nws_1", "nws_sent", "nws_gone"]), body)
+
+        self.assertEqual(self.calls(client), [
+            ("POST", "/api/v1/subscribers/bulk-delete"),
+            ("POST", "/api/v1/newsletters/bulk-delete"),
+        ])
+        requests = client._opener.requests  # type: ignore[attr-defined]
+        self.assertEqual(json.loads(requests[0].data), {"ids": ["hash_1", "hash_2"]})
+        self.assertEqual(
+            json.loads(requests[1].data), {"ids": ["nws_1", "nws_sent", "nws_gone"]}
+        )
+
+    def test_bulk_deletion_validation_error_raises_api_error(self) -> None:
+        body = BytesIO(
+            b'{"error":{"code":"validation_failed","message":"Provide between 1 and 500 ids"}}'
+        )
+        url = "https://example.test/api/v1/subscribers/bulk-delete"
+        client = self.client(HTTPError(url, 422, "Unprocessable Entity", Message(), body))
+
+        with self.assertRaises(BandToolsAPIError) as raised:
+            client.subscribers.bulk_delete([])
+
+        self.assertEqual(raised.exception.status_code, 422)
+        self.assertEqual(raised.exception.message, "Provide between 1 and 500 ids")
+
     def test_api_error_uses_error_message_from_json_response(self) -> None:
         body = json.dumps({"error": {"message": "Email address is invalid"}}).encode()
         error = HTTPError(
