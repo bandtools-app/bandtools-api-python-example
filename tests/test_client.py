@@ -638,6 +638,64 @@ class BandToolsClientTests(unittest.TestCase):
         self.assertEqual(raised.exception.status_code, 422)
         self.assertEqual(raised.exception.message, "Provide between 1 and 500 ids")
 
+    def test_newsletter_create_sends_idempotency_key_only_when_given(self) -> None:
+        body = {"data": {"id": "nws_1", "subject": "Spring tour dates"}}
+        client = self.client(FakeResponse(status=201, body=json.dumps(body).encode()))
+
+        client.newsletters.create({"subject": "Spring tour dates"})
+        self.assertEqual(
+            client.newsletters.create(
+                {"subject": "Spring tour dates"}, idempotency_key="tour-2027-spring"
+            ),
+            body,
+        )
+
+        self.assertEqual(self.calls(client), [
+            ("POST", "/api/v1/newsletters"),
+            ("POST", "/api/v1/newsletters"),
+        ])
+        requests = client._opener.requests  # type: ignore[attr-defined]
+        self.assertIsNone(requests[0].get_header("Idempotency-key"))
+        self.assertEqual(requests[1].get_header("Idempotency-key"), "tour-2027-spring")
+        self.assertEqual(requests[1].get_header("Authorization"), "Bearer test-token")
+        self.assertEqual(json.loads(requests[1].data), {"subject": "Spring tour dates"})
+
+    def test_replayed_newsletter_create_returns_existing_newsletter(self) -> None:
+        body = {"data": {"id": "nws_1", "subject": "Spring tour dates"}}
+        headers = {"Content-Type": "application/json", "Idempotent-Replayed": "true"}
+        client = self.client(FakeResponse(body=json.dumps(body).encode(), headers=headers))
+
+        self.assertEqual(
+            client.newsletters.create(
+                {"subject": "Spring tour dates"}, idempotency_key="tour-2027-spring"
+            ),
+            body,
+        )
+
+    def test_reused_idempotency_key_raises_api_error(self) -> None:
+        error_body = {
+            "error": {
+                "code": "validation_failed",
+                "message": "Idempotency-Key was already used with a different request",
+                "details": [{"field": "Idempotency-Key", "code": "key_reused"}],
+            }
+        }
+        error = HTTPError(
+            "https://example.test/api/v1/newsletters",
+            422,
+            "Unprocessable Entity",
+            {"Content-Type": "application/json"},
+            BytesIO(json.dumps(error_body).encode()),
+        )
+        client = self.client(error)
+
+        with self.assertRaises(BandToolsAPIError) as raised:
+            client.newsletters.create({"subject": "Different"}, idempotency_key="tour-2027-spring")
+
+        self.assertEqual(raised.exception.status_code, 422)
+        self.assertEqual(raised.exception.code, "validation_failed")
+        self.assertEqual(raised.exception.response, error_body)
+
     def test_api_error_uses_error_message_from_json_response(self) -> None:
         body = json.dumps({"error": {"message": "Email address is invalid"}}).encode()
         error = HTTPError(

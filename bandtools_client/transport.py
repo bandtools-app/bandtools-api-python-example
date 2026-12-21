@@ -112,11 +112,12 @@ class Transport:
         query: QueryParams | None = None,
         json_body: JsonObject | None = None,
         file_upload: FileUpload | None = None,
+        headers: dict[str, str] | None = None,
     ) -> JsonObject:
         """Send a request that must return a JSON object."""
 
         return self.request_json_with_metadata(
-            method, path, query=query, json_body=json_body, file_upload=file_upload
+            method, path, query=query, json_body=json_body, file_upload=file_upload, headers=headers
         ).body
 
     def request_json_with_metadata(
@@ -128,21 +129,28 @@ class Transport:
         json_body: JsonObject | None = None,
         file_upload: FileUpload | None = None,
         upload: bool = False,
+        headers: dict[str, str] | None = None,
     ) -> JsonResponse:
         """Send a JSON request and retain its status and Location header."""
 
-        status, headers, raw_body = self._request(
-            method, path, query=query, json_body=json_body, file_upload=file_upload, upload=upload
+        status, response_headers, raw_body = self._request(
+            method,
+            path,
+            query=query,
+            json_body=json_body,
+            file_upload=file_upload,
+            upload=upload,
+            headers=headers,
         )
         if status == 204 or not raw_body:
             raise BandToolsAPIError(0, "Expected a JSON object response")
 
-        content_type = headers.get("content-type", "")
+        content_type = response_headers.get("content-type", "")
         text = raw_body.decode("utf-8")
         body = json.loads(text) if "application/json" in content_type else {"data": text}
         if not isinstance(body, dict):
             raise BandToolsAPIError(0, "Expected a JSON object response")
-        return JsonResponse(status, headers.get("location"), body)
+        return JsonResponse(status, response_headers.get("location"), body)
 
     def request_bytes(self, method: str, path: str) -> bytes:
         """Send a request that must return raw response bytes."""
@@ -196,6 +204,7 @@ class Transport:
         file_upload: FileUpload | None = None,
         expect_redirect: bool = False,
         upload: bool = False,
+        headers: dict[str, str] | None = None,
     ) -> tuple[int, dict[str, str], bytes]:
         """Build and send one HTTP request.
 
@@ -207,6 +216,7 @@ class Transport:
 
         url = self._url(path, query)
         headers = {
+            **(headers or {}),
             "Accept": "application/json",
             "Authorization": f"Bearer {self.api_token}",
             "User-Agent": "bandtools-api-python-example/0.1.0",

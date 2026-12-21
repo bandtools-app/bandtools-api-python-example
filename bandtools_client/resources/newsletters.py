@@ -76,10 +76,19 @@ class NewslettersResource:
             "POST", "/newsletters/rendered-preview", json_body=data
         )
 
-    def create(self, data: JsonObject) -> JsonObject:
-        """Create a draft newsletter and return the API response."""
+    def create(self, data: JsonObject, *, idempotency_key: str | None = None) -> JsonObject:
+        """Create a draft newsletter and return the API response.
 
-        return self._transport.request_json("POST", "/newsletters", json_body=data)
+        Pass the same ``idempotency_key`` when retrying a create, so that
+        BandTools returns the newsletter it already made instead of creating
+        another. Keys use letters, digits, ``_`` and ``-``, up to 255
+        characters, and expire after 24 hours.
+        """
+
+        headers = None if idempotency_key is None else {"Idempotency-Key": idempotency_key}
+        return self._transport.request_json(
+            "POST", "/newsletters", json_body=data, headers=headers
+        )
 
     def get(self, newsletter_id: str) -> JsonObject:
         """Return one newsletter by newsletter ID."""
