@@ -625,6 +625,46 @@ class BandToolsClientTests(unittest.TestCase):
             json.loads(requests[1].data), {"ids": ["nws_1", "nws_sent", "nws_gone"]}
         )
 
+    def test_draft_deletion_returns_drafts_someone_else_is_editing(self) -> None:
+        locked = [{"id": "nws_locked", "subject": "Tour diary"}]
+        all_body = {"data": {"removed": 2, "locked": locked}}
+        chosen_body = {
+            "data": {"removed": 1, "skipped": ["nws_locked"], "locked": locked, "not_found": []}
+        }
+
+        client = self.client(FakeResponse(body=json.dumps(all_body).encode()))
+        self.assertEqual(client.newsletters.delete_all_drafts(), all_body)
+
+        client = self.client(FakeResponse(body=json.dumps(chosen_body).encode()))
+        self.assertEqual(client.newsletters.bulk_delete(["nws_1", "nws_locked"]), chosen_body)
+
+    def test_deleting_draft_someone_else_is_editing_raises_api_error(self) -> None:
+        body = BytesIO(
+            b'{"error":{"code":"locked","message":"Someone else is editing this draft."}}'
+        )
+        url = "https://example.test/api/v1/newsletters/nws_locked"
+        client = self.client(HTTPError(url, 409, "Conflict", Message(), body))
+
+        with self.assertRaises(BandToolsAPIError) as raised:
+            client.newsletters.delete("nws_locked")
+
+        self.assertEqual(raised.exception.status_code, 409)
+        self.assertEqual(raised.exception.code, "locked")
+        self.assertEqual(self.calls(client), [("DELETE", "/api/v1/newsletters/nws_locked")])
+
+    def test_completed_import_reports_rows_left_out_at_subscriber_limit(self) -> None:
+        body = {
+            "data": {
+                "id": "imp_1",
+                "status": "completed",
+                "skipped_count": 1,
+                "left_out_rows_count": 12,
+            }
+        }
+        client = self.client(FakeResponse(body=json.dumps(body).encode()))
+
+        self.assertEqual(client.subscribers.get_import("imp_1"), body)
+
     def test_bulk_deletion_validation_error_raises_api_error(self) -> None:
         body = BytesIO(
             b'{"error":{"code":"validation_failed","message":"Provide between 1 and 500 ids"}}'

@@ -52,7 +52,11 @@ class NewslettersResource:
         )
 
     def delete_all_drafts(self) -> JsonObject:
-        """Delete every unscheduled draft and return the number removed."""
+        """Delete every unscheduled draft except those someone else is editing.
+
+        Drafts kept because someone else is editing them are returned in
+        ``data.locked``.
+        """
 
         return self._transport.request_json(
             "DELETE", "/newsletters", query={"status": "draft", "confirm": "true"}
@@ -61,8 +65,9 @@ class NewslettersResource:
     def bulk_delete(self, newsletter_ids: Sequence[str]) -> JsonObject:
         """Delete up to 500 drafts by ID.
 
-        Scheduled and sent newsletters are returned in ``data.skipped``, and
-        unknown IDs in ``data.not_found``.
+        Scheduled and sent newsletters and drafts someone else is editing are
+        returned in ``data.skipped``, and unknown IDs in ``data.not_found``.
+        Drafts someone else is editing are also returned in ``data.locked``.
         """
 
         return self._transport.request_json(
@@ -105,7 +110,13 @@ class NewslettersResource:
         )
 
     def delete(self, newsletter_id: str) -> None:
-        """Delete a draft newsletter by newsletter ID."""
+        """Delete a draft newsletter by newsletter ID.
+
+        Raises:
+            BandToolsAPIError: With status 409 and the code ``locked`` if
+                someone else is editing the draft, or ``conflict`` if the
+                newsletter has been sent.
+        """
 
         self._transport.request_none("DELETE", f"/newsletters/{newsletter_id}")
 
