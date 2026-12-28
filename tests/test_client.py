@@ -495,6 +495,24 @@ class BandToolsClientTests(unittest.TestCase):
         self.assertEqual(raised.exception.status_code, 429)
         self.assertEqual(raised.exception.retry_after, "3600")
 
+    def test_add_subscriber_at_confirmation_limit_raises_api_error_with_retry_after(self) -> None:
+        headers = Message()
+        headers["Retry-After"] = "3600"
+        body = BytesIO(
+            b'{"error":{"code":"confirmation_limit_reached",'
+            b'"message":"Confirmation email limit reached for this address.","details":[]}}'
+        )
+        url = "https://example.test/api/v1/subscribers"
+        client = self.client(HTTPError(url, 429, "Too Many Requests", headers, body))
+
+        with self.assertRaises(BandToolsAPIError) as raised:
+            client.subscribers.add("fan@example.com")
+
+        self.assertEqual(raised.exception.status_code, 429)
+        self.assertEqual(raised.exception.code, "confirmation_limit_reached")
+        self.assertEqual(raised.exception.retry_after, "3600")
+        self.assertEqual(self.calls(client), [("POST", "/api/v1/subscribers")])
+
     def test_account_usage_sharing_send_to_and_previews_use_documented_routes(self) -> None:
         client = self.client(FakeResponse(body=b'{"data": {"html": "<p>Preview</p>"}}'))
 
