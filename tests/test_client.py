@@ -754,6 +754,31 @@ class BandToolsClientTests(unittest.TestCase):
         self.assertEqual(raised.exception.code, "validation_failed")
         self.assertEqual(raised.exception.response, error_body)
 
+    def test_permanent_newsletter_ids_are_sent_exactly_as_returned(self) -> None:
+        newsletter_id = "NL_7f476d6ca03e42afb91b7e6cca82a04a"
+        body = json.dumps({"data": {"id": newsletter_id, "subject": "Renamed", "lock": None}})
+        client = self.client(FakeResponse(body=body.encode()))
+
+        renamed = client.newsletters.update(newsletter_id, {"subject": "Renamed"})
+        client.newsletters.get(renamed["data"]["id"])
+        client.newsletters.list_collaborators(newsletter_id)
+        client.newsletters.refresh_lock(newsletter_id)
+        client.newsletters.bulk_delete([newsletter_id])
+
+        path = f"/api/v1/newsletters/{newsletter_id}"
+        self.assertEqual(
+            self.calls(client),
+            [
+                ("PATCH", path),
+                ("GET", path),
+                ("GET", f"{path}/collaborators"),
+                ("PATCH", f"{path}/lock/heartbeat"),
+                ("POST", "/api/v1/newsletters/bulk-delete"),
+            ],
+        )
+        requests = client._opener.requests  # type: ignore[attr-defined]
+        self.assertEqual(json.loads(requests[4].data), {"ids": [newsletter_id]})
+
     def test_api_error_uses_error_message_from_json_response(self) -> None:
         body = json.dumps({"error": {"message": "Email address is invalid"}}).encode()
         error = HTTPError(
