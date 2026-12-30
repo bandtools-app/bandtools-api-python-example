@@ -246,6 +246,18 @@ class BandToolsClientTests(unittest.TestCase):
         )
         self.assertEqual(self.last_request(client).full_url, "https://example.test/api/v1/account")
 
+    def test_permanent_account_id_is_returned_separately_from_username(self) -> None:
+        account_id = "acct_3f9c1b7e2a5d4c8096e1f0a7b2d43c58"
+        body = json.dumps(
+            {"data": {"id": "newname", "account_id": account_id, "username": "newname"}}
+        )
+        client = self.client(FakeResponse(body=body.encode()))
+
+        data = client.account.get()["data"]
+
+        self.assertEqual(data["account_id"], account_id)
+        self.assertEqual(data["id"], data["username"])
+
     def test_account_social_profile_links_are_updated_through_account_envelope(self) -> None:
         body = json.dumps(
             {
